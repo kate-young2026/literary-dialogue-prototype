@@ -8,9 +8,10 @@ const serviceHeaders={apikey:secret,...(secret.startsWith('sb_secret_')?{}:{auth
 const password=randomBytes(24).toString('base64url');
 const runId=randomUUID().slice(0,8);
 // The database and auth calls are real; only OpenAI responses are simulated.
-process.env.OPENAI_API_KEY='test-simulated-openai';process.env.OPENAI_MODEL='test-simulated-model';
+const realAi=process.env.LIVE_AI_REAL==='true';
+if(!realAi){process.env.OPENAI_API_KEY='test-simulated-openai';process.env.OPENAI_MODEL='test-simulated-model';}
 const realFetch=globalThis.fetch;let failOnce=true;let chatCalls=0;const aiInputs=[];
-globalThis.fetch=async(url,options)=>{if(new URL(url).hostname==='api.openai.com'){const payload=JSON.parse(options.body);aiInputs.push(payload);if(Array.isArray(payload.input))chatCalls++;if(failOnce&&Array.isArray(payload.input)){failOnce=false;return new Response(null,{status:503});}return new Response(JSON.stringify({output:[{content:[{type:'output_text',text:'가상 AI 응답: 근거를 살펴봅시다.'}]}]}),{status:200,headers:{'content-type':'application/json'}});}return realFetch(url,options);};
+globalThis.fetch=async(url,options)=>{if(new URL(url).hostname==='api.openai.com'){const payload=JSON.parse(options.body);aiInputs.push(payload);if(Array.isArray(payload.input))chatCalls++;if(failOnce&&Array.isArray(payload.input)){failOnce=false;return new Response(null,{status:503});}if(realAi)return realFetch(url,options);const text=payload.instructions?.startsWith('You are an independent evidence reviewer')?'{"approved":true}':Array.isArray(payload.input)?JSON.stringify({mode:'explore',prompt_id:((chatCalls-1)%20)+1}):'가상 AI 응답: 근거를 살펴봅시다.';return new Response(JSON.stringify({output:[{content:[{type:'output_text',text}]}]}),{status:200,headers:{'content-type':'application/json'}});}return realFetch(url,options);};
 const {server}=await import('../server.mjs');
 await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
 const appUrl=`http://127.0.0.1:${server.address().port}`;
@@ -35,6 +36,15 @@ try{
   await admin('ld_profiles',[{id:teacher.id,display_name:'가상 교사',role:'teacher'},{id:student.id,display_name:'가상 학생',role:'student'},{id:otherStudent.id,display_name:'다른 가상 학생',role:'student'},{id:otherTeacher.id,display_name:'다른 가상 교사',role:'teacher'}]);
   const klass=(await admin('ld_classes',{teacher_id:teacher.id,name:`자동 시험 ${runId}`}))[0];
   await admin('ld_memberships',{class_id:klass.id,student_id:student.id});
+  const catalogExamples=[['ld_teacher_works',{teacher_id:teacher.id,title:'가상 시험 작품',author:'가상 작가',genre:'기타',description:'화면 검증을 위한 가상 설명',source_url:'https://example.invalid/source',rights_note:'시험용 가상 자료'}],['ld_exam_works',{teacher_id:teacher.id,exam_year:2025,genre:'기타',title:'가상 시험 작품',author:'가상 작가',source_url:'https://example.invalid/source',verified:false}]];
+  for(const [table,item] of catalogExamples){
+    const created=await userPost(table,teacher.token,item);assert.equal(created.status,201,`${table} 담당 교사 등록`);
+    const id=created.body[0].id;
+    assert.equal((await userRead(`${table}?id=eq.${id}`,teacher.token)).length,1,`${table} 본인 조회`);
+    assert.equal((await userRead(`${table}?id=eq.${id}`,otherTeacher.token)).length,0,`${table} 다른 교사 차단`);
+    assert.equal((await userRead(`${table}?id=eq.${id}`,student.token)).length,0,`${table} 학생 조회 차단`);
+    assert.ok((await userPost(table,student.token,{...item,teacher_id:student.id})).status>=400,`${table} 학생 등록 차단`);
+  }
   const schoolPath=`/rest/v1/ld_classes?id=eq.${klass.id}`;
   const updateSchool=(token,school)=>call(schoolPath,{method:'PATCH',token,data:{school},prefer:'return=representation'});
   assert.equal((await updateSchool(teacher.token,'가상 시험학교')).body.length,1);
@@ -42,7 +52,7 @@ try{
   assert.equal((await updateSchool(otherTeacher.token,'다른 교사 변경')).body.length,0);
   assert.equal((await userRead(`ld_classes?id=eq.${klass.id}&select=school`,student.token))[0].school,'가상 시험학교');
   const work=await must('/rest/v1/literary_works?select=id&title=eq.%EA%B4%80%EB%82%B4%EB%B6%84%EC%8B%A4&limit=1',{service:true});assert.equal(work.length,1);
-  const proposeRubric=token=>fetch(`${appUrl}/api/draft`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({type:'rubric',classId:klass.id})});
+  const proposeRubric=token=>fetch(`${appUrl}/api/draft`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({type:'rubric',classId:klass.id,standardCode:'10공국1-05-02',title:'가상 시험 과제',question:'다른 선택을 했다면?',material:'가상 교사 작성 설명'})});
   assert.equal((await proposeRubric(student.token)).status,403);
   assert.equal((await proposeRubric(otherTeacher.token)).status,403);
   const proposed=await proposeRubric(teacher.token);assert.equal(proposed.status,200);const rubricDraft=await proposed.json();assert.ok(rubricDraft.draftId);
@@ -57,7 +67,7 @@ try{
     assert.equal((await userPost('ld_messages',student.token,{session_id:sid,turn_index:turn,role:'student',content:`가상 학생 질문 ${turn}`})).status,201);
     const ask=()=>fetch(`${appUrl}/api/chat`,{method:'POST',headers:{authorization:`Bearer ${student.token}`,'content-type':'application/json'},body:JSON.stringify({sessionId:sid,turnIndex:turn})});
     if(turn===1){const failed=await ask();assert.equal(failed.status,502);assert.equal((await userRead(`ld_messages?session_id=eq.${sid}&turn_index=eq.1`,student.token)).length,1);}
-    const answer=await ask();assert.equal(answer.status,200);assert.match((await answer.json()).reply,/가상 AI 응답/);
+    const answer=await ask();assert.equal(answer.status,200);const reply=(await answer.json()).reply;assert.ok(reply);assert.match(reply,/\?$/);
     if(turn===1){const repeated=await ask();assert.equal(repeated.status,200);assert.equal(chatCalls,2);}
   }
   for(let version=1;version<=3;version++)assert.equal((await userPost('ld_summary_draft_versions',student.token,{session_id:sid,version,content:`시험 초안 ${version}`})).status,201);
@@ -91,5 +101,5 @@ try{
   assert.equal((await userRead(`ld_feedback?submission_id=in.(${first.id},${second.id})`,student.token)).length,2);
   assert.equal((await userRead(`ld_feedback?submission_id=in.(${first.id},${second.id})`,otherStudent.token)).length,0);
   console.log('성공: 교사 루브릭 제안·확정, 앱 대화 10차례, 응답 장애 후 재시도·중복 방지, 초안 3개, 동시 제출 중복 차단, 앱 경유 1·2차 제출·평가 초안, 피드백과 접근 차단');
-  console.log('시험 데이터는 별도 시험 프로젝트에 남아 있으며 실제 AI와 음성 기능은 시험하지 않았습니다.');
-}catch(error){console.error(`시험 중단: ${error.message}`);console.error('이미 생성된 가상 데이터는 시험 프로젝트에 남아 있을 수 있습니다.');process.exitCode=1;}finally{globalThis.fetch=realFetch;await new Promise(resolve=>server.close(resolve));}
+  console.log(`시험 데이터는 별도 시험 프로젝트에 남아 있습니다. AI: ${realAi?'실제 모델':'모의 응답'}, 음성은 시험하지 않았습니다.`);
+}catch(error){console.error(`시험 중단: ${error.stack}`);console.error('이미 생성된 가상 데이터는 시험 프로젝트에 남아 있을 수 있습니다.');process.exitCode=1;}finally{globalThis.fetch=realFetch;await new Promise(resolve=>server.close(resolve));}
