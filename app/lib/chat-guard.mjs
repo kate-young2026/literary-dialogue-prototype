@@ -21,15 +21,26 @@ export const prompts = [
   '아직 판단하기 어려운 부분은 무엇인가요?',
   '지금까지의 생각을 뒷받침할 표현은 무엇인가요?'
 ];
-const introductions={explore:'함께 생각해 봐요.',stuck:'천천히 생각해도 괜찮아요.',off_topic:'관심 있는 이야기를 들려줘서 고마워요. 수업 질문과도 연결해 볼게요.'};
+const introductions={
+  explore:['함께 생각해 봐요.','이어서 살펴볼까요.','조금 더 들여다봐요.','이번에는 다른 쪽도 생각해 봐요.'],
+  stuck:['천천히 생각해도 괜찮아요.','바로 답하기 어려울 수 있어요.','한 번에 정하지 않아도 괜찮아요.','작은 단서부터 찾아봐도 좋아요.'],
+  off_topic:['관심 있는 이야기를 들려줘서 고마워요. 수업 질문과도 연결해 볼게요.','그 이야기도 흥미롭네요. 잠시 작품으로 돌아와 볼까요.','이야기해 줘서 고마워요. 이번에는 수업 자료를 함께 살펴봐요.']
+};
 export function safeChatReply(raw, material, previous, turn) {
   const used=new Set(previous.flatMap(text=>prompts.map((p,i)=>text.endsWith(p)?i:-1).filter(i=>i>=0)));
   let choice;
   try {choice=JSON.parse(raw);} catch {choice={};}
   const requested=Number.isInteger(choice.prompt_id)?choice.prompt_id-1:-1;
-  const available=prompts.map((_,i)=>i).filter(i=>!used.has(i));
-  const fallbackPool=available.length?available:prompts.map((_,i)=>i);
-  const selected=requested>=0&&requested<prompts.length&&!used.has(requested)?requested:fallbackPool[(turn-1)%fallbackPool.length];
-  const intro=Object.hasOwn(introductions,choice.mode)?introductions[choice.mode]:introductions.explore;
-  return intro+' '+prompts[selected];
+  // References to an earlier selection or changed opinion are confusing at
+  // the very start, when no prior assistant turn exists.
+  const firstTurnBlocked=new Set([4,14,15,19]);
+  const eligible=prompts.map((_,i)=>i).filter(i=>previous.length>0||!firstTurnBlocked.has(i));
+  const available=eligible.filter(i=>!used.has(i));
+  const fallbackPool=available.length?available:eligible;
+  const selected=available.includes(requested)?requested:fallbackPool[Math.max(0,(Number.isInteger(turn)?turn:1)-1)%fallbackPool.length];
+  const options=Object.hasOwn(introductions,choice.mode)?introductions[choice.mode]:introductions.explore;
+  const recent=previous.at(-1)||'';
+  const start=Math.max(0,(Number.isInteger(turn)?turn:1)-1)%options.length;
+  const chosen=options.map((_,offset)=>options[(start+offset)%options.length]).find(text=>!recent.includes(text))||options[start];
+  return chosen+' '+prompts[selected];
 }
