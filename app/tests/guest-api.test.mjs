@@ -16,10 +16,11 @@ test('시연 대화는 검토된 교사 설명만 덧붙이고 같은 설명을 
 });
 
 test('쿠키로 기록을 복구하고 AI 장애 뒤 저장된 발화를 재시도한다',async()=>{
-  const oldFetch=globalThis.fetch;let guest, messages=[],drafts=[],aiFails=true,malformed=false;
+  const oldFetch=globalThis.fetch;let guest, messages=[],drafts=[],aiFails=true,malformed=false,speechCalls=0;
   const reply=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json'}});
   globalThis.fetch=async(input,options={})=>{
     const url=String(input),data=options.body?JSON.parse(options.body):null;
+    if(url.includes('/audio/speech')){speechCalls++;assert.equal(data.input,messages.find(m=>m.role==='assistant').content);return new Response(new Uint8Array([1,2]));}
     if(url.includes('openai.com')){if(aiFails)return reply({},503);if(malformed)return new Response('{broken',{status:200});return reply({output:[{content:[{type:'output_text',text:'{"mode":"explore","prompt_id":1}'}]}]});}
     if(url.includes('ld_guest_sessions?'))return reply(guest?[guest]:[]);
     if(url.endsWith('rpc/ld_guest_create')){guest={id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',character:data.p_character,submitted_at:null};return reply(guest.id);}
@@ -34,12 +35,15 @@ test('쿠키로 기록을 복구하고 AI 장애 뒤 저장된 발화를 재시�
     const json=(res,status,data)=>{res.status=status;res.data=data;};
     const handler=createGuestApi({sb:'https://db.test',secret:'secret',anon:'anon',openaiKey:'key',model:'model',privilegedHeaders:()=>({apikey:'secret'}),body,json,supa:async()=>{},hosting:{}});
     let cookie='';
-    const call=async(path,data)=>{const req=Readable.from(data?[JSON.stringify(data)]:[]);req.headers={cookie};req.socket={remoteAddress:'test'};const res={setHeader:(name,value)=>{if(name==='Set-Cookie')cookie=value.split(';')[0];}};await handler(req,res,new URL('http://localhost/api/guest/'+path));return res;};
+    const call=async(path,data)=>{const req=Readable.from(data?[JSON.stringify(data)]:[]);req.headers={cookie};req.socket={remoteAddress:'test'};const res={setHeader:(name,value)=>{if(name==='Set-Cookie')cookie=value.split(';')[0];},writeHead(status){this.status=status;},end(value){this.bytes=value;}};await handler(req,res,new URL('http://localhost/api/guest/'+path));return res;};
     const started=await call('start',{character:'지민'});assert.equal(started.status,201);assert.match(cookie,/^ld_guest=/);
     const failed=await call('chat',{content:'질문'});assert.equal(failed.status,502);assert.equal(messages.length,1);
     assert.equal((await call('state')).data.messages[0].content,'질문');
     aiFails=false;malformed=true;assert.equal((await call('chat',{content:'질문'})).status,502);assert.equal(messages.length,1);
     malformed=false;assert.equal((await call('chat',{content:'질문'})).status,200);assert.equal(messages.length,2);
+    assert.equal((await call('speech',{turnIndex:2,text:'허용되지 않은 텍스트'})).status,404);
+    assert.equal((await call('speech',{turnIndex:1,text:'허용되지 않은 텍스트'})).status,200);
+    assert.equal(speechCalls,1);
     assert.equal((await call('draft',{content:'요약 초안'})).status,200);
     assert.equal((await call('state')).data.drafts[0].content,'요약 초안');
   } finally {globalThis.fetch=oldFetch;}

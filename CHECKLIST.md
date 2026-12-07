@@ -70,4 +70,3 @@
 - [초기 작품 탐구 시안](https://github.com/kate-young2026/literary-dialogue-prototype/blob/8f32f936d7d39fdc13f2dfd8a39976263b15d245/index.html), [1차 학습·개인정보 보완](https://github.com/kate-young2026/literary-dialogue-prototype/commit/056cd92ed2538b83d1e1c84664e6406e5403c197), [2차 학습 안내 수정](https://github.com/kate-young2026/literary-dialogue-prototype/commit/3933300162e9fc187200217f0ef13864d754e2ed), [학생 코드 접속 구현](https://github.com/kate-young2026/literary-dialogue-prototype/commit/7ac9d09bfb83e94a324576da0b3407cd5c66f687)을 참고했다.
 - 위 표는 설계·구현된 변경을 정리한 것이다. [공개 미리보기](https://kate-young2026.github.io/literary-dialogue-prototype/preview/)는 정적 시안으로 AI 대화, 계정 접속, 녹음과 학생 데이터 저장을 제공하지 않는다.
 - 실제 수업에 적용하기 전 성취기준 원문과 자료 이용 조건, 학교 정책, 실제 AI 연결·음성·권한과 전체 수업 흐름을 교사가 확인해야 한다. 참고 평가계획서의 해당 수행평가는 AI 활용을 금지하므로 이 활동은 별도 시범안이다.
-
