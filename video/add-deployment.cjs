@@ -1,0 +1,13 @@
+const fs=require('fs');let p='process.jsx',s=fs.readFileSync(p,'utf8');
+s=s.replace(" {n:'06',title:'연결과 검증의 범위',", " {n:'06',title:'연결과 검증의 범위',");
+s=s.replace("\n];\nconst images=", "\n {n:'07',title:'저장소와 웹 배포, 변경 이력',request:'GitHub에 작업을 저장하고 배포 주소와 수정 내역을 남겨 줘.',why:'변경 과정을 추적하고 정적 시안과 서버 기능의 차이를 확인할 수 있도록 했습니다.',detail:'커밋 fe00e79 · df28961 / 현재 서비스 가동 여부는 별도 확인'},\n];\nconst images=");
+s=s.replace('{s.n} / 06','{s.n} / 07');
+s=s.replace("s.n!=='06' ?", "Number(s.n)<=5 ?");
+s=s.replace("</> : <><div className=\"screen source\">", "</> : s.n==='06' ? <><div className=\"screen source\">");
+const needle='</pre></div></>}</div><div className="subtitles">';
+const replacement=`</pre></div></> : <><div className="screen source"><div className="label"><b>GitHub 저장소 · 변경 이력</b><span>커밋과 CHECKLIST.md</span></div><pre>{\`literary-dialogue-prototype\n\nfe00e79  수정 내역 기록\ndf28961  배포 주소 안내\n\n커밋 기록과 체크리스트로\n변경 내용과 이유를 추적\`}</pre></div><div className="screen source"><div className="label"><b>웹 배포</b><span>README · df28961</span></div><pre>{\`GitHub Pages\n정적 미리보기 /preview/\n\nRender 시험 서버\n서버 기능 시험용\n\n운영 상태와 전체 검증은 별도 확인\`}</pre></div></>}</div><div className="subtitles">`;
+if(!s.includes(needle)) throw Error('scene markup not found');s=s.replace(needle,replacement);
+s=s.replace('((Number(s.n)-1)*len+f)/(len*6)*100','((Number(s.n)-1)*25+f)/172*100');
+const at=s.indexOf('function Film()');
+s=s.slice(0,at)+`function Transition({next}){return <AbsoluteFill className="transition"><div className="transition-kicker">문학과 대화 · 만드는 과정</div><div className="transition-title">다음 이야기</div><div className="transition-next">${'${next}'}</div><div className="transition-line"/></AbsoluteFill>}\nfunction Film(){return <AbsoluteFill>{scenes.map((s,i)=><React.Fragment key={s.n}><Sequence from={i*25} durationInFrames={len}><Scene s={s}/><Audio src={staticFile(\`process-narration-${'${i+1}'}.mp3\`)}/></Sequence>{i<scenes.length-1&&<Sequence from={i*25+len} durationInFrames={3}><Transition next={scenes[i+1].title}/></Sequence>}</React.Fragment>)}</AbsoluteFill>}\nregisterRoot(()=> <Composition id="Process" component={Film} durationInFrames={172} fps={1} width={1920} height={1080}/>);\n`;
+fs.writeFileSync(p,s);
